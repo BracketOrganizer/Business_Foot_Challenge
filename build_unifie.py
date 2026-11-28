@@ -2,14 +2,16 @@
 """Génère index.html « Business Foot Challenge » (menu 20/24/32) à partir des 3 fichiers sources.
 Usage : python3 build_unifie.py   (les 3 fichiers Foot_inter_entreprises_Challenge_XX.html dans le même dossier)"""
 import re, sys, json, os
-SRC = {20:'Foot_inter_entreprises_Challenge_20.html', 24:'Foot_inter_entreprises_Challenge_24.html', 32:'Foot_inter_entreprises_Challenge_32.html'}
-LABEL = {20:'20 équipes', 24:'24 équipes', 32:'32 équipes'}
+SRC = {12:'Foot_inter_entreprises_Challenge_12.html', 16:'Foot_inter_entreprises_Challenge_16.html', 20:'Foot_inter_entreprises_Challenge_20.html', 24:'Foot_inter_entreprises_Challenge_24.html', 32:'Foot_inter_entreprises_Challenge_32.html'}
+LABEL = {12:'12 équipes', 16:'16 équipes', 20:'20 équipes', 24:'24 équipes', 32:'32 équipes'}
 OUT = 'index.html'   # page d'accueil du dépôt (GitHub Pages)
 
 import unicodedata
 BASE = os.path.dirname(os.path.abspath(__file__))
 # Noms acceptés pour chaque fichier source (nom d'origine, puis noms utilisés dans le dépôt GitHub)
 ALT = {
+    'Foot_inter_entreprises_Challenge_12.html': ['Business_Foot_Challenge_12.htm', 'Business_Foot_Challenge_12.html'],
+    'Foot_inter_entreprises_Challenge_16.html': ['Business_Foot_Challenge_16.htm', 'Business_Foot_Challenge_16.html'],
     'Foot_inter_entreprises_Challenge_20.html': ['Business_Foot_Challenge_20.htm', 'Business_Foot_Challenge_20.html'],
     'Foot_inter_entreprises_Challenge_24.html': ['Business_Foot_Challenge_24.htm', 'Business_Foot_Challenge_24.html'],
     'Foot_inter_entreprises_Challenge_32.html': ['Business_Foot_Challenge_32.htm', 'Business_Foot_Challenge_32.html'],
@@ -315,7 +317,7 @@ async function renderPanel(body){
   var over=LIMA>0?Object.keys(byClub).filter(function(k){ return byClub[k]>LIMA; }):[];
   var CAPA=+s.maxTeamsTotal||0, taken=await takenCount();
   var allowed=H.formats.filter(function(n){ return CAPA===0||n<=CAPA; }); if(!allowed.length) allowed=H.formats;
-  var best=null; allowed.forEach(function(n){ if(total>=n && (best===null||n>best)) best=n; });
+  var best=null; allowed.forEach(function(n){ var t=(H.alt&&H.alt[n])?+H.alt[n]:n; if(total>=t && (best===null||n>best)) best=n; });
   if(best===null) best=allowed[0];
   var h='';
   if(err) h+='<p class="hub-msg err">'+esc(err)+'</p>';
@@ -335,6 +337,8 @@ async function renderPanel(body){
   H.formats.forEach(function(n){
     var blocked=CAPA>0&&n>CAPA;
     var diff=total-n, note= diff===0?'Complet : '+total+' / '+n : (diff<0?'Il manque '+(-diff)+' équipe'+(diff<-1?'s':'')+' ('+total+' / '+n+')':diff+' équipe'+(diff>1?'s':'')+' en liste d\u2019attente ('+total+' / '+n+')');
+    var alt=(H.alt&&H.alt[n])?+H.alt[n]:0;
+    if(alt && total>=alt && total<n) note='Programme à '+alt+' équipes possible ('+total+' / '+alt+') · il manque '+(n-total)+' pour '+n+' équipes';
     if(blocked) note='Inutilisable : maximum d\u2019inscriptions fixé à '+CAPA;
     h+='<div class="hub-fmt'+(n===best&&!blocked?' best':'')+'"'+(blocked?' style="opacity:.55"':'')+'><div><b>'+n+' équipes</b>'+(n===best&&!blocked?' · suggéré':'')+'<small>'+esc(note)+' · <a href="?f='+n+'" target="_blank" rel="noopener">Ouvrir l\u2019appli</a></small></div><button class="hub-btn'+(n===best&&!blocked?'':' sec')+'" data-n="'+n+'"'+((targets.length&&!blocked)?'':' disabled')+'>Utiliser</button></div>';
   });
@@ -446,6 +450,8 @@ a.card.last{border-color:#6ee790;box-shadow:0 0 0 2px rgba(110,231,144,.25)}
   <div class="sub">Tournoi inter-entreprises</div>
   <p id="menuIntro">Choisissez le format du tournoi</p>
   <div id="hubSlot"></div>
+  <a class="card" data-f="12" href="?f=12"><span class="num">12</span><span class="lbl">12 équipes<small>2 poules de 6 · 6 matchs par équipe</small></span></a>
+  <a class="card" data-f="16" href="?f=16"><span class="num">16</span><span class="lbl">16 équipes<small>4 poules de 4 · 6 matchs par équipe</small></span></a>
   <a class="card" data-f="20" href="?f=20"><span class="num">20</span><span class="lbl">20 équipes<small>4 poules de 5 · 6 matchs par équipe</small></span></a>
   <a class="card" data-f="24" href="?f=24"><span class="num">24</span><span class="lbl">24 équipes<small>4 poules de 6 · 8 matchs par équipe</small></span></a>
   <a class="card" data-f="32" href="?f=32"><span class="num">32</span><span class="lbl">32 équipes<small>8 poules de 4 · 7 matchs par équipe</small></span></a>
