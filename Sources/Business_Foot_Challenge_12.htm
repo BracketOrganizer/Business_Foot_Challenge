@@ -238,7 +238,10 @@ function appliedBreaksFromSchedule(existingTimes, breaks){
 // Le nombre d'équipes (cfg.n) découle du programme choisi.
 // ══════════════════════════════════════════════════════════
 const PROGRAMS = {
-  '2x6':  { label:'2 poules de 6 équipes', pools:['A','B'], size:6, kind:'cl', n:12, p2:6 }
+  '2x6':  { label:'2 poules de 6 équipes', pools:['A','B'], size:6, kind:'cl', n:12, p2:6 },
+  // Demi-finales croisées entre les 2 poules : 1A–2B, 1B–2A | 3A–4B, 3B–4A | 5A–6B, 5B–6A, puis finale + petite finale
+  // dans chacun des 3 groupes de 4 (places 1-4, 5-8, 9-12) → classement définitif ; 5 + 2 = 7 matchs par équipe.
+  '2x6k': { label:'2 poules de 6 équipes · demi-finales croisées', pools:['A','B'], size:6, kind:'ko', n:12, p2:3, cross2:true }
 };
 function curProg(){ return PROGRAMS[ST && ST.cfg && ST.cfg.prog] || PROGRAMS['2x6']; }
 function POOL_NAMES(){ return curProg().pools; }
@@ -255,9 +258,10 @@ function applyProgram(){
   Object.keys(BRACKET_LABELS).forEach(k=>delete BRACKET_LABELS[k]);
   const nB = p.p2 || p.size;
   for(let r=1;r<=nB;r++){
-    const k='T'+r, base=(r-1)*2+1;
+    const g = p.kind==='ko' ? 4 : 2;          // places en jeu par groupe : 4 (demi-finales + finales) ou 2 (match de classement)
+    const k='T'+r, base=(r-1)*g+1;
     BRACKETS.push(k); BRACKET_BASE_PLACE[k]=base;
-    BRACKET_LABELS[k] = r===1 ? 'Finale (places 1-2)' : 'Places '+base+'-'+(base+1);
+    BRACKET_LABELS[k] = p.kind==='ko' ? 'Groupe '+r+' (places '+base+'-'+(base+3)+')' : (r===1 ? 'Finale (places 1-2)' : 'Places '+base+'-'+(base+1));
   }
   if(ST && ST.cfg) ST.cfg.n = p.n || 12;   // le nombre d'équipes dépend du programme
 }
@@ -1361,7 +1365,13 @@ window.buildGroups = function(){
   if(!allPoolsDone){ alert('Tous les matchs de la Phase 1 doivent être terminés avant de composer la Phase 2.'); return; }
   const groups = emptyGroups();
   // Un groupe par rang de poule : T1 = les 1ers, T2 = les 2es, etc. (équipes rangées dans l'ordre des poules)
-  BRACKETS.forEach((b,i)=>{ const rank = i+1; groups[b] = names.map(p=>poolRankTeam(p,rank)); });
+  if(curProg().cross2){
+    // Demi-finales croisées : groupe t (rangs 2t-1 et 2t) = [1A, 2B, 1B, 2A] → demi 1 = 1A–2B, demi 2 = 1B–2A
+    const pa = names[0], pb = names[1];
+    BRACKETS.forEach((b,i)=>{ const r1=2*i+1, r2=2*i+2; groups[b] = [poolRankTeam(pa,r1), poolRankTeam(pb,r2), poolRankTeam(pb,r1), poolRankTeam(pa,r2)]; });
+  } else {
+    BRACKETS.forEach((b,i)=>{ const rank = i+1; groups[b] = names.map(p=>poolRankTeam(p,rank)); });
+  }
   ST.groups = groups;
   ST.phase = 'groups';
   saveTournament({ groups, phase:'groups' });
@@ -3558,6 +3568,8 @@ function updateRulesDyn(){
       if(m){ d.textContent='Date du tournoi : '+new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}); d.style.display=''; }
       else d.style.display='none';
     }
+    const _pk=(ST.cfg&&PROGRAMS[ST.cfg.prog])?ST.cfg.prog:'2x6';
+    document.querySelectorAll('[data-prog]').forEach(e=>{ e.style.display=(e.getAttribute('data-prog')===_pk)?'':'none'; });
     const rt=document.getElementById('rulesRefTeam'); if(rt) rt.style.display = c.teamRefereeingEnabled ? '' : 'none';
     const a=+c.matchDur||13, b=false ? (+c.matchDurBracket||a) : a;
     document.querySelectorAll('.rDurP').forEach(e=>{ e.textContent=a+' minutes'; });
@@ -3639,7 +3651,7 @@ function estimateProgram(key, courts){
   const s1 = scheduleBalanced(all, courts, { rounds, iters:120 }).length;
   let m2, s2, tabs, perTeam2;
   if(p.kind==='cl'){ m2 = p.p2||p.size; s2 = Math.ceil(m2/courts); tabs = 1; perTeam2 = p.finalOnly ? 0 : 1; }
-  else if(p.kind==='ko'){ m2 = p.size*4; s2 = Math.ceil(p.size*2/courts)*2; tabs = 2; perTeam2 = 2; }
+  else if(p.kind==='ko'){ const nb = p.p2||p.size; m2 = nb*4; s2 = Math.ceil(nb*2/courts)*2; tabs = 2; perTeam2 = 2; }
   else {
     const ms=[]; for(let g=0;g<p.size;g++){ const t=['g'+g+'a','g'+g+'b','g'+g+'c']; ms.push({a:t[0],b:t[1]},{a:t[0],b:t[2]},{a:t[1],b:t[2]}); }
     m2 = ms.length; s2 = scheduleBalanced(ms, courts, { iters:120 }).length; tabs = 1; perTeam2 = 2;
@@ -3661,9 +3673,8 @@ window.onCfgChange = function(){
   const phase1Duration = est.s1*(matchDur+tt) + tabDur;
   const phase2Duration = est.s2*(matchDur+tt) + est.tabs*tabDur;
   const descs = {
-    '2x6':'12 équipes — Phase 2 : 6 matchs de classement (1ers de A et B → places 1-2, 2es → 3-4 … 6es → 11-12).',
-    '2x6f':'12 équipes — Phase 2 : une seule finale entre les 1ers de chaque poule (places 1-2) ; les autres équipes sont classées selon leur rang de poule.',
-    '2x5':'10 équipes — Phase 2 : 5 matchs de classement (1ers de A et B → places 1-2, 2es → 3-4 … 5es → 9-10).'
+    '2x6':'Phase 2 : 6 matchs de classement (1ers de A et B → places 1-2, 2es → 3-4 … 6es → 11-12). 6 matchs par équipe.',
+    '2x6k':'Phase 2 : demi-finales croisées (1A–2B, 1B–2A, 3A–4B, 3B–4A, 5A–6B, 5B–6A) puis finale et petite finale dans chaque groupe de 4 (places 1-4, 5-8, 9-12). 7 matchs par équipe.'
   };
   const dEl = document.getElementById('cfg_prog_desc'); if(dEl) dEl.textContent = descs[key]||'';
   const hh = (m)=>Math.round(m/60*10)/10;
@@ -5889,7 +5900,7 @@ input[type=date]{ width:100%;padding:9px 12px;background:var(--s2);border:1.5px 
     <div class="login-hero">
       <div class="fec-logo" role="img" aria-label="Logo Business Foot Challenge"></div>
       <div class="login-brand">Business Foot Challenge</div>
-      <div class="login-sub"><b>Tournoi inter-entreprises</b><br>12 équipes · 2 poules de 6 · 6 matchs par équipe</div>
+      <div class="login-sub"><b>Tournoi inter-entreprises</b><br>12 équipes · 2 poules de 6 · 6 à 7 matchs par équipe</div>
     </div>
     <div id="authMsg" style="text-align:center;font-size:13px;min-height:18px;margin-bottom:16px;color:var(--red)"></div>
 
@@ -6200,10 +6211,11 @@ input[type=date]{ width:100%;padding:9px 12px;background:var(--s2);border:1.5px 
           <input type="number" id="cfg_n" value="12" min="10" max="12" step="1" readonly title="Nombre d'équipes" aria-label="Nombre d'équipes">
           <div id="cfg_n_note" style="font-size:10px;color:var(--dim);margin-top:3px">🔒 12 équipes (selon le programme)</div>
         </div>
-        <div style="display:none">
+        <div>
           <label>Programme (formule)</label>
           <select id="cfg_prog" title="Programme" aria-label="Programme" onchange="onCfgChange()">
-            <option value="2x6">12 équipes · 2 poules de 6</option>
+            <option value="2x6">1 — matchs de classement</option>
+            <option value="2x6k">2 — demi-finales croisées</option>
           </select>
           <div id="cfg_prog_desc" style="font-size:10px;color:var(--dim);margin-top:3px"></div>
         </div>
@@ -6524,7 +6536,8 @@ input[type=date]{ width:100%;padding:9px 12px;background:var(--s2);border:1.5px 
     <p>Le tournoi comprend :</p>
     <ul>
       <li>Une phase de poules : 2 poules (A et B) de 6 équipes. Chaque équipe affronte une fois les autres équipes de sa poule (5 matchs).</li>
-      <li>Une phase finale : 6 matchs de classement entre les deux poules (rang contre rang), établis selon le classement de la phase de poules.</li>
+      <li data-prog="2x6">Une phase finale : 6 matchs de classement entre les deux poules (rang contre rang), établis selon le classement de la phase de poules.</li>
+      <li data-prog="2x6k" style="display:none">Une phase finale : demi-finales croisées entre les deux poules, puis finales et matchs de classement dans chacun des 3 groupes de 4 équipes, établis selon le classement de la phase de poules.</li>
     </ul>
     <p>Les équipes doivent être présentes au terrain désigné 4 minutes avant le coup d'envoi. Une équipe absente à l'heure prévue du coup d'envoi, sauf cas de force majeure apprécié par l'organisation, perd le match par forfait sur le score de 3-0.</p>
     <p>La durée des matchs est gérée par la table de marque. L'arbitre central est seul juge du temps additionnel à accorder.</p>
@@ -6573,12 +6586,27 @@ input[type=date]{ width:100%;padding:9px 12px;background:var(--s2);border:1.5px 
   </div>
   <div class="rules-section">
     <h4>Article 9 — Phase finale</h4>
+    <div data-prog="2x6">
     <p>À l'issue de la phase de poules, chaque poule fournit un classement de ses 6 équipes. Chaque équipe dispute alors un seul match de classement contre l'équipe de même rang de l'autre poule :</p>
     <table class="stbl" style="width:100%;margin:10px 0">
       <thead><tr><th>Match</th><th>Opposants</th><th>Places en jeu</th></tr></thead>
       <tbody><tr><td>Match 1</td><td>1er A – 1er B</td><td>1 et 2 (finale)</td></tr><tr><td>Match 2</td><td>2e A – 2e B</td><td>3 et 4</td></tr><tr><td>Match 3</td><td>3e A – 3e B</td><td>5 et 6</td></tr><tr><td>Match 4</td><td>4e A – 4e B</td><td>7 et 8</td></tr><tr><td>Match 5</td><td>5e A – 5e B</td><td>9 et 10</td></tr><tr><td>Match 6</td><td>6e A – 6e B</td><td>11 et 12</td></tr></tbody>
     </table>
     <p>Le vainqueur prend la place la plus haute, le perdant la suivante. Chaque équipe joue donc 5 matchs en phase de poules puis 1 match de classement, soit 6 matchs au total. Le classement final (places 1 à 12) découle directement des résultats de ces matchs.</p>
+    </div>
+    <div data-prog="2x6k" style="display:none">
+    <p>À l'issue de la phase de poules, chaque poule fournit un classement de ses 6 équipes. Les 12 équipes sont réparties en 3 groupes de 4 équipes selon leur rang de poule, avec des demi-finales croisées entre les deux poules :</p>
+    <table class="stbl" style="width:100%;margin:10px 0">
+      <thead><tr><th>Groupe</th><th>Demi-finale 1</th><th>Demi-finale 2</th><th>Places en jeu</th></tr></thead>
+      <tbody>
+        <tr><td>Groupe 1</td><td>1er A – 2e B</td><td>1er B – 2e A</td><td>1 à 4</td></tr>
+        <tr><td>Groupe 2</td><td>3e A – 4e B</td><td>3e B – 4e A</td><td>5 à 8</td></tr>
+        <tr><td>Groupe 3</td><td>5e A – 6e B</td><td>5e B – 6e A</td><td>9 à 12</td></tr>
+      </tbody>
+    </table>
+    <p>Dans chaque groupe, les vainqueurs des deux demi-finales disputent la finale du groupe (par exemple, pour le groupe 1 : places 1 et 2) et les perdants disputent la petite finale (places 3 et 4). Les groupes 2 et 3 fonctionnent de la même manière pour les places 5 à 8 et 9 à 12.</p>
+    <p>Chaque équipe joue donc 5 matchs en phase de poules puis 2 matchs en phase finale, soit 7 matchs au total. Le classement final (places 1 à 12) découle directement des résultats de ces matchs.</p>
+    </div>
   </div>
   <div class="rules-section">
     <h4>Article 10 — Discipline</h4>
